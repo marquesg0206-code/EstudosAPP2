@@ -1,0 +1,31 @@
+/* App offline: sempre tenta a versão nova na internet; sem conexão, usa a cópia salva. */
+const CACHE = 'estudos-app-v1';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
+const LIBS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net'];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys()
+    .then(ks => Promise.all(ks.filter(k => k.startsWith('estudos-app-') && k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+async function save(req, res) {
+  if (res && (res.ok || res.type === 'opaque')) (await caches.open(CACHE)).put(req, res.clone());
+  return res;
+}
+
+self.addEventListener('fetch', e => {
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET') return;
+  if (url.origin === location.origin) {
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(r => save(req, r)).catch(async () =>
+      (await caches.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
+  } else if (LIBS.includes(url.hostname)) {
+    e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(r => save(req, r))));
+  }
+  /* as buscas de questões, vídeos e correção vão direto para a internet */
+});
